@@ -31,7 +31,7 @@ A Lane Tracker egy autonóm járműirányítási szimulációs projekt, amelyet 
 
 A rendszernek három fő feladatot kellett ellátnia beavatkozás nélkül:
 - Sávtartás: a jármű a kijelölt sáv közepén haladjon.
-- Dinamikus akadálykikerülés: akadály észlelésekor önálló sávváltás
+- Dinamikus akadálykikerülés: akadály észlelésekor önálló sávváltás.
 - Leesés elleni védelem (Cliff Protection): a pálya szélét érzékelve aktív korrekció a leesés elkerülésére.
 
 ---
@@ -51,12 +51,12 @@ A fejlesztés során a következő modern robotikai eszközöket és könyvtára
 
 A rendszer szenzor-fúziós megközelítést alkalmaz: több szenzor adatait egyesítve döntök a manőverekről.
 
-3.1 Szenzorok
+### 3.1 Szenzorok
 - Elülső LIDAR (`/scan`): a jármű tetején helyeztem el, akadályok detektálására. Szoftveresen „csőlátás” szűrést alkalmazok (előre +/- 15°), így a sávon kívüli tárgyakat nem keveri össze a pályával.
 - Cliff szenzorok (`/cliff_left`, `/cliff_right`): két lefelé néző (pitch = 90°) gpu_lidar a jármű első sarkain. Ezek adatai alapján döntök a talaj meglétéről.
 - Odometria (`/odom`): a jármű pozícióját (különös tekintettel a Y koordinátára) és orientációját (Yaw) használom a sávközép követéséhez.
 
-3.2 Vezérlő logika (Algoritmus)
+### 3.2 Vezérlő logika (Algoritmus)
 - Fő komponens: `object_avoider` node (C++ / rclcpp).
 - Bemenetek: `/scan`, `/odom`, `/cliff_left`, `/cliff_right`.
 - Kimenet: `/cmd_vel` (geometry_msgs/Twist).
@@ -66,7 +66,7 @@ A rendszer szenzor-fúziós megközelítést alkalmaz: több szenzor adatait egy
 
 ## 4. Vezérlési rétegek és algoritmusok
 
-4.1 Állapotgép (State Machine)
+### 4.1 Állapotgép (State Machine)
 A felső szintű logika egy véges állapotgéppel működik; az állapotok:
 - DRIVING_RIGHT — alapállapot; cél: jobb sáv közepe (Y = -2.0).
 - SWITCHING_LEFT — akadály miatt bal sávba váltás (cél Y = 2.0).
@@ -76,12 +76,12 @@ A felső szintű logika egy véges állapotgéppel működik; az állapotok:
 
 Az FSM kezeli a sávváltás indítását és lezárását, valamint integrálja a cliff események miatti prioritásváltásokat.
 
-4.2 PID / P szabályozó (pályakövetés)
+### 4.2 PID / P szabályozó (pályakövetés)
 - Az állapotgép által meghatározott Y_target követését egy egyszerű P vagy PID szabályozó végzi.
 - Laterális hiba: e = Y_target − Y_current; ebből számolom a headinget (kormányzási parancs).
 - Alkalmazok korlátokat (max_angular, max_linear), hogy megakadályozzam a túl agresszív manővereket.
 
-4.3 Reaktív biztonsági réteg — Cliff Protection / Timed Correction
+### 4.3 Reaktív biztonsági réteg — Cliff Protection / Timed Correction
 - Feltétel: ha a lefelé néző szenzor mérése nagyobb, mint `cliff_threshold` (pl. 1.0 m) → cliff event.
 - Hatás: azonnali felülírás: PID és állapotgép háttérbe szorul, és aktiválódik a timed correction.
 - Timed correction: fix időre (pl. 1.0 s) csökkentett sebességet és határozott ellenkormányzást (pl. angular.z = ±0.4) adok, hogy határozott visszairányítást biztosítsak.
@@ -110,37 +110,35 @@ Az alábbiakban összegzem a főbb problémákat, diagnózisukat és az általam
 - Probléma: fekete képernyő az indításnál.
   - Ok: hiányzó globális megvilágítás a SDF-ben.
   - Megoldás: hozzáadtam a `<scene>` elemet és környezeti fényt az SDF-hez.
-- Újabb probléma 2: jármű beragad / ugrál az indításkor.
+- Újabb probléma: jármű beragad / ugrál az indításkor.
   - Diagnózis: a spawn Z koordinátája túl alacsony (Z = 0.2) — a kerekek fizikailag beleértek a pálya geometriájába és a physics engine folyamatos ütközést érzékelt.
   - Javítás: megemeltem a spawn Z-et 0.3-ra; így a jármű a pálya felett spawnol, majd „ráesik” az aszfaltra, elkerülve a geometriai ütközést.
 - Tanulság: a fizikai modell apró finomhangolása (szenzorok helyzete, spawn magasság) kritikus a megbízható viselkedéshez.
 
 ---
 
-## 6. Paraméterek, hangolás és gyakorlati indítás
+## 6. Paraméterek és konfiguráció
 
-Fontos paraméterek (példa alapértékek):
-- `kp`, `ki`, `kd` — PID komponensek (pl. kp=1.0, ki=0.0, kd=0.1)
-- `lane_y_left`, `lane_y_right` — sávok Y koordinátái (pl. -2.0, 2.0)
-- `obstacle_threshold` — akadály detektálási távolság (m)
-- `cliff_threshold` — lefelé néző LIDAR küszöb (pl. 1.0 m)
-- `cliff_correction_duration` — timed correction időtartama (pl. 1.0 s)
-- `max_linear_speed`, `max_angular_speed` — biztonsági korlátok
+A rendszer működését befolyásoló értékek két csoportra oszthatók:
 
-Ajánlott hangolási lépések:
-1. Kezdj konzervatív kp-val (pl. 0.5), ki=0, kd=0.
-2. Fokozatosan növeld kp-t, amíg a követés pontos, de nem rezonál.
-3. Ha túllendülés tapasztalható, adj hozzá kd-t.
-4. KI-t csak akkor használj, ha állandó eltérés jelentkezik.
-5. Állítsd be a `cliff_threshold`-ot úgy, hogy normál aszfaltmérés < 0.5 m legyen, és 1.0 m felett egyértelmű cliff legyen.
+**A. ROS 2 Paraméterek:**
+- `drive_speed`: A jármű előrehaladási sebessége (alapérték: 1.0 m/s).
+- `kp`: A sávtartó szabályozó arányos erősítése (alapérték: 2.0).
 
-Gyakorlati indítás (példa):
+**B. Belső működési konstansok (Forráskódban rögzített):**
+- **Sávok pozíciója:** Y = ±2.0 m.
+- **Akadály detektálás:** 4.0 méteren belül avatkozik be.
+- **Cliff küszöbérték:** 1.0 méter (ennél nagyobb távolság esetén jelez szakadékot).
+- **Vész-korrekció ideje:** 1.0 másodperc.
+- **Biztonsági limitek:** Max. szögsebesség 1.0 rad/s.
+
+Gyakorlati indítás:
 ```bash
 cd ~/ros2_ws
-source install/setup.bash
 colcon build --packages-select lane_tracker
 source install/setup.bash
 ros2 launch lane_tracker lane_tracker_launch.py
+```
 
 ---
 
@@ -169,3 +167,27 @@ A projekt sikeresen bemutatta az autonóm vezérlőrendszer teljes fejlesztési 
 - a cliff szenzorok és a timed correction bevezetése kulcsfontosságú a falak nélküli pályán való megbízható navigációhoz;
 - a ros_gz_bridge helyes konfigurációja kritikus az érzékelőadatok eljutásához;
 - a fizikai spawn és szenzorelhelyezés apró változtatásai jelentős hatással vannak a viselkedésre.
+
+---
+
+Felhasznált források
+
+- ROS 2 Humble Documentation: A ROS 2 keretrendszer hivatalos leírása, különös tekintettel az rclcpp könyvtárra és a node-ok felépítésére.  
+  https://docs.ros.org/en/humble/
+
+- Ignition Gazebo (Fortress) Documentation: A szimulációs környezet, az SDF formátum és a szenzorok (Lidar, GPU Lidar) beállításának dokumentációja.  
+  https://gazebosim.org/docs/fortress
+
+- ROS GZ Bridge: A ROS 2 és az Ignition Gazebo közötti üzenetküldés (bridge) konfigurációs leírása.  
+  https://github.com/gazebosim/ros_gz/tree/ros2/ros_gz_bridge
+
+- PID Szabályozás (PID Control): Az arányos-integráló-deriváló szabályozók elmélete, amelyet a sávtartásnál alkalmaztam (P-tag dominanciával).  
+  Forrás: Aström, K. J., & Murray, R. M. (2010). Feedback Systems: An Introduction for Scientists and Engineers.
+
+- Differenciálhajtás kinematikája (Differential Drive Kinematics): A kétkerekes robotok mozgásmodellje, amely alapján a geometry_msgs/Twist üzenetek a kerekek sebességévé alakulnak.
+
+- Sensor Messages (sensor_msgs): A LaserScan üzenettípus struktúrája, amelyet a LIDAR és a Cliff szenzorok használnak.  
+  http://docs.ros.org/en/api/sensor_msgs/html/msg/LaserScan.html
+
+- Geometry Messages (geometry_msgs): A Twist üzenet struktúrája a sebességvezérléshez.  
+  http://docs.ros.org/en/api/geometry_msgs/html/msg/Twist.html
